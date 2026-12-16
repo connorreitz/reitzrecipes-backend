@@ -1,56 +1,24 @@
-import { APIGatewayProxyEvent, APIGatewayProxyEventHeaders, Context } from "aws-lambda";
-import { VerifiedUser, verifyUser } from "./login/verify";
+import { APIGatewayProxyEvent, APIGatewayProxyResult } from "aws-lambda";
 import createHttpError from "http-errors";
-import { Recipe, RECIPE_BODY_SCHEMA } from "../model/recipe";
-import { writeRecipe } from "../services/dynamo";
 import middy from "@middy/core";
+import { requirePoster } from "./login/verify";
+import { RECIPE_BODY_SCHEMA, RECIPE_ID_SCHEMA } from "../model/recipe";
+import { createRecipe } from "../services/dynamo";
+import { json, parseJsonBody } from "../utils/http";
 
-async function postRecipe(event: APIGatewayProxyEvent, context: Context) {
-    const {user, uri, recipe} = validatePostRecipeEvent(event)
+async function postRecipe(event: APIGatewayProxyEvent): Promise<APIGatewayProxyResult> {
+    // Authenticate before looking at the request at all
+    requirePoster(event.headers)
 
-    if (!user.canPost) {
-        throw createHttpError(401, 'User unauthorized to post recipe')
+    const idResult = RECIPE_ID_SCHEMA.safeParse(event.pathParameters?.['id'])
+    if (!idResult.success) {
+        throw createHttpError(400, `Invalid recipe id - ${idResult.error.issues[0].message}`)
     }
 
-    await writeRecipe(uri, recipe)
-    return {
-        statusCode: 200
-    }
+    const recipe = parseJsonBody(event.body, RECIPE_BODY_SCHEMA)
+    await createRecipe(idResult.data, recipe)
 
-}
-
-function validatePostRecipeEvent(event: APIGatewayProxyEvent) {
-    if (!event.pathParameters?.['id']) {
-        throw createHttpError(401, "No resource provided")
-    }
-    return {
-        user: validatePostRecipeHeaders(event.headers),
-        recipe: validatePostRecipeBody(event.body),
-        uri: event.pathParameters['id']
-    }
-}
-
-function validatePostRecipeHeaders(headers: APIGatewayProxyEventHeaders): VerifiedUser {
-    // validate authorization token
-    if (!headers['Authorization']) {
-        throw createHttpError(400, 'Bad Request')
-    }
-    const user = verifyUser(headers['Authorization'])
-    return user
-}
-
-function validatePostRecipeBody(eventBody: string | null) {
-    if (!eventBody) {
-        throw createHttpError(400, 'No body provided')
-    }
-    const body = JSON.parse(eventBody)
-    const bodyValidation = RECIPE_BODY_SCHEMA.safeParse(body)
-
-    if (!bodyValidation.success) {
-        throw createHttpError(400, 'Invalid Recipe')
-    }
-
-    return body as Recipe
+    return json(201, { id: idResult.data })
 }
 
 export const postRecipeHandler = middy()

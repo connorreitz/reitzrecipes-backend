@@ -1,17 +1,43 @@
 AWSTemplateFormatVersion: 2010-09-09
 Description: >-
-  reitzrecipes
+  reitzrecipes backend - recipe API (API Gateway + Lambda + DynamoDB + S3)
 Transform:
 - AWS::Serverless-2016-10-31
 
-# Resources declares the AWS resources that you want to include in the stack
-# https://docs.aws.amazon.com/AWSCloudFormation/latest/UserGuide/resources-section-structure.html
+# The DynamoDB tables, the S3 bucket and the JWT secret already exist and are not managed by this stack.
+Parameters:
+  RecipesTableName:
+    Type: String
+    Default: reitz-recipes-data
+  LoginTableName:
+    Type: String
+    Default: login
+  ImageBucketName:
+    Type: String
+    Default: reitz-recipes-templates
+  JwtSecretName:
+    Type: String
+    Default: reitzrecipes/jwt-secret
+    Description: Name of the Secrets Manager secret (plain-text value) used to sign login tokens
+  AllowedOrigins:
+    Type: String
+    Default: '*'
+    Description: Comma-separated origins allowed by CORS, e.g. https://recipes.example.com
+
+Globals:
+  Function:
+    LoggingConfig:
+      LogFormat: JSON
+  Api:
+    # Caps request rates across the whole API to limit abuse and cost
+    MethodSettings:
+      - ResourcePath: '/*'
+        HttpMethod: '*'
+        ThrottlingRateLimit: 10
+        ThrottlingBurstLimit: 20
+
 Resources:
-  # Each Lambda function is defined by properties:
-  # https://github.com/awslabs/serverless-application-model/blob/master/versions/2016-10-31.md#awsserverlessfunction
-
-
-  # This is a Lambda function config associated with the source code: get-all-items.js
+  # Logical id kept as-is so deploying doesn't replace the existing function
   getAllItemsFunction:
     Type: AWS::Serverless::Function
     Properties:
@@ -19,41 +45,67 @@ Resources:
       Runtime: nodejs20.x
       Architectures:
       - x86_64
-      MemorySize: 128
-      Timeout: 100
-      Description: A simple example includes a HTTP get method to get all items from
-        a DynamoDB table.
+      # bcrypt is CPU-bound; more memory also means more CPU
+      MemorySize: 256
+      # API Gateway gives up after 29s anyway
+      Timeout: 10
+      Description: Reitz Recipes API (single router function for all routes)
+      Environment:
+        Variables:
+          RECIPES_TABLE: !Ref RecipesTableName
+          LOGIN_TABLE: !Ref LoginTableName
+          S3_BUCKET_NAME: !Ref ImageBucketName
+          ALLOWED_ORIGINS: !Ref AllowedOrigins
+          SECRET_KEY: !Sub '{{resolve:secretsmanager:${JwtSecretName}}}'
+      Policies:
+        - Statement:
+          - Effect: Allow
+            Action:
+              - dynamodb:GetItem
+              - dynamodb:PutItem
+              - dynamodb:Scan
+            Resource: !Sub arn:${AWS::Partition}:dynamodb:${AWS::Region}:${AWS::AccountId}:table/${RecipesTableName}
+          - Effect: Allow
+            Action:
+              - dynamodb:GetItem
+            Resource: !Sub arn:${AWS::Partition}:dynamodb:${AWS::Region}:${AWS::AccountId}:table/${LoginTableName}
+          - Effect: Allow
+            Action:
+              - s3:PutObject
+            Resource: !Sub arn:${AWS::Partition}:s3:::${ImageBucketName}/images/*
+      # Keep in sync with src/routes.ts
       Events:
-        GetRecipe:
-          Type: Api
-          Properties:
-            Path: /recipe/{id}
-            Method: GET
-        Login:
-          Type: Api
-          Properties:
-            Path: /login
-            Method: POST
-        PostRecipe:
-          Type: Api
-          Properties:
-            Path: /recipe/{id}
-            Method: POST
         GetRecipeList:
           Type: Api
           Properties:
             Path: /recipes
             Method: GET
+        GetRecipe:
+          Type: Api
+          Properties:
+            Path: /recipe/{id}
+            Method: GET
+        PostRecipe:
+          Type: Api
+          Properties:
+            Path: /recipe/{id}
+            Method: POST
+        Login:
+          Type: Api
+          Properties:
+            Path: /login
+            Method: POST
         UploadImage:
           Type: Api
           Properties:
             Path: /upload-image
             Method: POST
-        GetImageUrl:
+        # CORS preflight for every path; answered by the httpCors middleware
+        Preflight:
           Type: Api
           Properties:
-            Path: /image/{id}
-            Method: GET
+            Path: /{proxy+}
+            Method: OPTIONS
     Metadata:
       BuildMethod: esbuild
       BuildProperties:
@@ -63,11 +115,12 @@ Resources:
           - .js=.mjs
         Target: "es2020"
         Sourcemap: true
-        EntryPoints: 
+        EntryPoints:
           - src/index.ts
         Banner:
         - js=import { createRequire } from 'module'; const require = createRequire(import.meta.url);
-Globals:
-  Function:
-    LoggingConfig:
-      LogFormat: JSON
+
+Outputs:
+  ApiUrl:
+    Description: Base URL of the API (use as REACT_APP_HOST in the frontend)
+    Value: !Sub https://${ServerlessRestApi}.execute-api.${AWS::Region}.amazonaws.com/Prod

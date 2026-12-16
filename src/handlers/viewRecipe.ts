@@ -1,40 +1,21 @@
 import middy from "@middy/core";
-import { APIGatewayEvent, APIGatewayProxyResult, Context } from "aws-lambda";
-import { getRecipeData } from "../services/dynamo";
+import { APIGatewayEvent, APIGatewayProxyResult } from "aws-lambda";
+import createHttpError from "http-errors";
+import { getRecipe } from "../services/dynamo";
+import { json } from "../utils/http";
 
-async function viewRecipe(event: APIGatewayEvent, context: Context): Promise<APIGatewayProxyResult> {
-    try {
-        const id = event.pathParameters?.['id'];
-        if (!id) {
-            return {
-                statusCode: 400,
-                body: JSON.stringify({ error: 'Recipe ID is required' })
-            };
-        }
-
-        const access = await getRecipeData(id);
-        
-        if (access.Item) {
-            return {
-                statusCode: 200,
-                body: JSON.stringify(access.Item)
-            };
-        }
-
-        return {
-            statusCode: 404,
-            body: JSON.stringify({ error: 'Recipe not found' })
-        };
-    } catch (error) {
-        console.error('Error viewing recipe:', error);
-        return {
-            statusCode: 500,
-            body: JSON.stringify({ error: 'Internal server error' })
-        };
-    } finally {
-        // Clean up any resources if needed
-        context.callbackWaitsForEmptyEventLoop = false;
+async function viewRecipe(event: APIGatewayEvent): Promise<APIGatewayProxyResult> {
+    const id = event.pathParameters?.['id'];
+    if (!id || id.length > 200) {
+        throw createHttpError(400, 'A valid recipe id is required')
     }
+
+    const recipe = await getRecipe(id);
+    if (!recipe) {
+        throw createHttpError(404, 'Recipe not found')
+    }
+
+    return json(200, recipe)
 }
 
 export const viewRecipeHandler = middy()

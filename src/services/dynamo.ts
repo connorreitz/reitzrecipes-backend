@@ -1,103 +1,88 @@
-import { AttributeValue, DynamoDBClient, PutItemCommand, ScanCommand } from "@aws-sdk/client-dynamodb";
-import { DynamoDBDocumentClient, GetCommand } from "@aws-sdk/lib-dynamodb";
-import { Ingredient, Recipe } from "../model/recipe";
+import { DynamoDBClient } from "@aws-sdk/client-dynamodb";
+import { DynamoDBDocumentClient, GetCommand, PutCommand, ScanCommand } from "@aws-sdk/lib-dynamodb";
+import createHttpError from "http-errors";
+import { Recipe } from "../model/recipe";
+import { loginTable, recipesTable } from "../utils/config";
 
 const client = new DynamoDBClient({});
 const docClient = DynamoDBDocumentClient.from(client);
 
-const getTableData = async (table: string, id: string, key: PartitionKeys): Promise<any> => {
+const RECIPE_KEY = 'reitz-recipe-partition-key'
+const LOGIN_KEY = 'username'
+
+// Safety cap for the recipe list scan
+const MAX_LIST_ITEMS = 1000
+
+export async function getRecipe(id: string) {
+    const response = await docClient.send(new GetCommand({
+        TableName: recipesTable(),
+        Key: { [RECIPE_KEY]: id }
+    }))
+    return response.Item
+}
+
+export async function getLogin(username: string) {
+    const response = await docClient.send(new GetCommand({
+        TableName: loginTable(),
+        Key: { [LOGIN_KEY]: username }
+    }))
+    return response.Item
+}
+
+/**
+ * Creates a recipe. Stored shape is unchanged from before: servings/amount as numbers,
+ * ingredients as a list of maps. Throws 409 if the id is already taken.
+ */
+export async function createRecipe(id: string, recipe: Recipe) {
     try {
-        const command = new GetCommand({
-            TableName: table,
-            Key: {
-                [key]: id
-            }
-        });
-
-        const response = await docClient.send(command);
-        console.log(response.Item);
-    return response;
+        await docClient.send(new PutCommand({
+            TableName: recipesTable(),
+            Item: {
+                [RECIPE_KEY]: id,
+                description: recipe.description,
+                ingredients: recipe.ingredients.map(({ name, amount, unit }) => ({ name, amount, unit })),
+                servings: recipe.servings,
+                source: recipe.source,
+                steps: recipe.steps,
+                title: recipe.title
+            },
+            ConditionExpression: 'attribute_not_exists(#pk)',
+            ExpressionAttributeNames: { '#pk': RECIPE_KEY }
+        }))
     } catch (error) {
-        console.error('Error fetching data from DynamoDB:', error);
-        throw error;
+        if ((error as Error).name === 'ConditionalCheckFailedException') {
+            throw createHttpError(409, `A recipe with id "${id}" already exists`)
+        }
+        throw error
     }
-};  
-
-export const getRecipeData = async (id: string) => {
-  return getTableData('reitz-recipes-data', id, PartitionKeys.RECIPE_DATA)
-  }
-
-export const getLoginData = async (id: string) => {
-  return getTableData('login', id, PartitionKeys.LOGIN)
-  }
-
-export const writeRecipe = async (resource: string, recipe: Recipe) => {
-	const command = new PutItemCommand({
-		ConditionExpression: "attribute_not_exists(#pk)",
-		Item: {
-			"reitz-recipe-partition-key": {
-				"S": resource
-			},
-			"description": {
-				"S": recipe.description
-			},
-			"ingredients": {
-				"L": 
-					buildIngredientList(recipe.ingredients) as unknown as Array<AttributeValue>
-			},
-			"servings": {
-				"N": recipe.servings.toString()
-			},
-			"source": {
-				"S": recipe.source
-			},
-			"steps": {
-				"S": recipe.steps
-			},
-			"title": {
-				"S": recipe.title
-			}
-		},
-		TableName: 'reitz-recipes-data',
-		ExpressionAttributeNames: {
-			"#pk": "reitz-recipe-partition-key"
-		}
-	})
-
-	await docClient.send(command)
 }
 
-export async function getListOfItems(tableName: string, n: number) {
-	const command = new ScanCommand({
-		TableName: tableName,
-		Limit: n
-	})
-
-	const response = await docClient.send(command);
-    return response.Items;
+export interface RecipeSummary {
+    id: string
+    title: string
+    description?: string
 }
 
-function buildIngredientList(ingredients: Array<Ingredient>) {
-	const test = ingredients.map((ingredient) => {
-		return {
-			"M": {
-				"amount": {
-					"N": ingredient.amount.toString()
-				},
-				"name": {
-					"S": ingredient.name
-				},
-				"unit": {
-					"S": ingredient.unit
-				}
-			}
-		}
-		
-	})
-	return test
-}
+/**
+ * Lists every recipe (id, title, description), following scan pagination.
+ */
+export async function listRecipes(): Promise<RecipeSummary[]> {
+    const summaries: RecipeSummary[] = []
+    let startKey: Record<string, unknown> | undefined
 
-export enum PartitionKeys {
-    RECIPE_DATA = 'reitz-recipe-partition-key',
-    LOGIN = 'username'
-  }
+    do {
+        const response = await docClient.send(new ScanCommand({
+            TableName: recipesTable(),
+            ProjectionExpression: '#pk, title, description',
+            ExpressionAttributeNames: { '#pk': RECIPE_KEY },
+            ExclusiveStartKey: startKey
+        }))
+
+        for (const item of response.Items ?? []) {
+            summaries.push({ id: item[RECIPE_KEY], title: item.title, description: item.description })
+        }
+        startKey = response.LastEvaluatedKey
+    } while (startKey && summaries.length < MAX_LIST_ITEMS)
+
+    return summaries.sort((a, b) => (a.title ?? '').localeCompare(b.title ?? ''))
+}

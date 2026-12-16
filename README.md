@@ -17,18 +17,30 @@ To get started, see the following:
 * [CLion](https://docs.aws.amazon.com/toolkit-for-jetbrains/latest/userguide/welcome.html)
 * [GoLand](https://docs.aws.amazon.com/toolkit-for-jetbrains/latest/userguide/welcome.html)
 
-## Environment Variables
+## Configuration
 
-Create a `.env` file in the root directory with the following variables:
+The function's settings come from `template.yaml` (`Parameters` and `Environment`):
 
+| Variable | Default | Notes |
+| --- | --- | --- |
+| `RECIPES_TABLE` | `reitz-recipes-data` | DynamoDB table, partition key `reitz-recipe-partition-key` |
+| `LOGIN_TABLE` | `login` | DynamoDB table, partition key `username`, bcrypt hash in `password`, optional `canPost` (false revokes posting) |
+| `S3_BUCKET_NAME` | `reitz-recipes-templates` | Images go to `images/{recipeId}/image_{left,right}.jpeg` |
+| `ALLOWED_ORIGINS` | `*` | Comma-separated CORS origins; set to the frontend's URL in production |
+| `SECRET_KEY` | Secrets Manager `reitzrecipes/jwt-secret` | JWT signing key, resolved at deploy time |
+
+One-time setup before the first deploy (keep the value from your old `.env` if you want existing tokens to stay valid):
+
+```bash
+aws secretsmanager create-secret --region us-east-2 --name reitzrecipes/jwt-secret \
+  --secret-string "$(openssl rand -base64 48)"
 ```
-# S3 Configuration
-S3_BUCKET_NAME=your-bucket-name
-AWS_REGION=your-region
 
-# Lambda Configuration
-SECRET_KEY=your-secret-key
-```
+Restrict CORS when deploying: `sam deploy --parameter-overrides AllowedOrigins=https://your-frontend.example`.
+
+### Running locally
+
+Copy `env.json` to `env.local.json` (gitignored), put the real `SECRET_KEY` in it, then run `npm run start:local`. `npm test` type-checks the code.
 
 * [IntelliJ](https://docs.aws.amazon.com/toolkit-for-jetbrains/latest/userguide/welcome.html)
 * [WebStorm](https://docs.aws.amazon.com/toolkit-for-jetbrains/latest/userguide/welcome.html)

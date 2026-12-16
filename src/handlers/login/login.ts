@@ -1,50 +1,36 @@
-import { APIGatewayEvent, APIGatewayProxyResult, Context } from "aws-lambda";
+import { APIGatewayEvent, APIGatewayProxyResult } from "aws-lambda";
 import createError from 'http-errors'
-import { getLoginData } from "../../services/dynamo";
 import jwt from 'jsonwebtoken'
 import middy from "@middy/core";
 import bcrypt from 'bcryptjs';
+import { getLogin } from "../../services/dynamo";
+import { LOGIN_HANDLER_SCHEMA } from "../../model/login";
+import { getSecretKey } from "../../utils/config";
+import { json, parseJsonBody } from "../../utils/http";
 
-async function login(event: APIGatewayEvent, context: Context): Promise<APIGatewayProxyResult> {
+// Compared against when the username doesn't exist, so unknown users take as long as wrong passwords.
+const DUMMY_HASH = '$2b$10$63BCxNdlJhibrUVUKTvg.OhNELlaicAeqoPydeKlUfnTLIdssFCv.'
 
-    const SECRET_KEY = process.env.SECRET_KEY
+async function login(event: APIGatewayEvent): Promise<APIGatewayProxyResult> {
+    const { username, password } = parseJsonBody(event.body, LOGIN_HANDLER_SCHEMA)
+    const secret = getSecretKey()
 
-    if (!event.body) {
-        throw createError(400, 'Bad request')
+    const user = await getLogin(username)
+    const storedHash = typeof user?.password === 'string' ? user.password : undefined
+    const isPasswordValid = await bcrypt.compare(password, storedHash ?? DUMMY_HASH)
+
+    if (!user || !storedHash || !isPasswordValid) {
+        throw createError(401, 'Invalid username or password')
     }
 
-    if (!SECRET_KEY) {
-        throw createError(500, 'Internal Server Error - Secret Key')
-    }
+    // Users can post unless their login record explicitly sets canPost = false
+    const token = jwt.sign(
+        { userId: username, canPost: user.canPost !== false },
+        secret,
+        { algorithm: 'HS256', expiresIn: '24h' }
+    )
 
-    const {username, password} = JSON.parse(event.body)
-
-    try {
-        const storedPassword = getLoginData(username)
-        const isPasswordValid = await bcrypt.compare(password, (await storedPassword).Item?.['password'])
-        if (isPasswordValid) {
-            const token = jwt.sign(
-                {userId: username, canPost: true},
-                SECRET_KEY,
-                {
-                    expiresIn: '24h'
-                }
-            )
-
-            return {
-                statusCode: 200,
-                body: JSON.stringify({
-                    token
-                })
-            }
-        } else {
-            throw createError(401, 'Invalid credentials')
-        }
-
-    } catch (e) {
-        throw createError(500, `Error with login: ${e}`)
-    }
-
+    return json(200, { token })
 }
 
 export const loginHandler = middy()

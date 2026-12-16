@@ -2,3 +2,4 @@ node_modules
 .aws-sam
 .env
 .DS_STORE
+env.local.json

@@ -1,19 +1,11 @@
 import middy from "@middy/core";
-import { APIGatewayEvent, APIGatewayProxyResult, Context } from "aws-lambda";
-import { getListOfItems } from "../services/dynamo";
+import { APIGatewayProxyResult } from "aws-lambda";
+import { listRecipes } from "../services/dynamo";
+import { json } from "../utils/http";
 
-async function getRecipeList(event: APIGatewayEvent, context: Context): Promise<APIGatewayProxyResult> {
-    const access = await getListOfItems('reitz-recipes-data', 5)
-    if (access) {
-        const response: APIGatewayProxyResult = {
-            statusCode: 200,
-            body: JSON.stringify(access)
-        }
-
-        return response
-    }
-    
-    return {statusCode: 404, body: 'no info found'}
+// Returns [{ id, title, description }] for every recipe (an empty list if there are none)
+async function getRecipeList(): Promise<APIGatewayProxyResult> {
+    return json(200, await listRecipes())
 }
 
 export const getRecipeListHandler = middy()

@@ -4,34 +4,27 @@
 
 import { z } from "zod";
 
-export interface Recipe {
-    description: string;
-    ingredients: Array<Ingredient>;
-    servings: number;
-    source: string;
-    steps: string;
-    title: string;
-    
-}
+// URL-safe slug used as the partition key, e.g. "chocolate-cake"
+export const RECIPE_ID_SCHEMA = z.string()
+    .min(1)
+    .max(100)
+    .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, 'must be lowercase letters, numbers and single hyphens (e.g. chocolate-cake)')
 
-export interface Ingredient {
-    name: string;
-    amount: number;
-    unit: string;
-}
-
-// validation against post event body
+// validation against post event body; unknown keys are stripped
 export const RECIPE_BODY_SCHEMA = z.object({
-    description: z.string(),
+    title: z.string().trim().min(1).max(200),
+    description: z.string().trim().max(5000),
+    source: z.string().trim().max(500),
+    steps: z.string().trim().min(1).max(20000),
+    servings: z.number().int().positive().max(1000),
     ingredients: z.array(
         z.object({
-            name: z.string(),
-            amount: z.number(),
-            unit: z.string()
+            name: z.string().trim().min(1).max(200),
+            amount: z.number().nonnegative().max(100000),
+            unit: z.string().trim().max(50)
         })
-    ).min(1),
-    servings: z.number(),
-    source: z.string(),
-    steps: z.string(),
-    title: z.string()
+    ).min(1).max(100)
 })
+
+export type Recipe = z.infer<typeof RECIPE_BODY_SCHEMA>
+export type Ingredient = Recipe['ingredients'][number]

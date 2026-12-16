@@ -21,7 +21,7 @@ stack_name = "test4"
 s3_prefix = "test4"
 region = "us-east-2"
 image_repositories = []
-disable_rollback = true
+disable_rollback = false
 
 [default.package.parameters]
 resolve_s3 = true
