@@ -118,10 +118,12 @@ export interface RecipeSummary {
     id: string
     title: string
     description?: string
+    // Ingredient names only (no amounts), so the home page can search by ingredient
+    ingredients: string[]
 }
 
 /**
- * Lists every recipe (id, title, description), following scan pagination.
+ * Lists every recipe (id, title, description, ingredient names), following scan pagination.
  */
 export async function listRecipes(): Promise<RecipeSummary[]> {
     const summaries: RecipeSummary[] = []
@@ -130,13 +132,18 @@ export async function listRecipes(): Promise<RecipeSummary[]> {
     do {
         const response = await docClient.send(new ScanCommand({
             TableName: recipesTable(),
-            ProjectionExpression: '#pk, title, description',
+            ProjectionExpression: '#pk, title, description, ingredients',
             ExpressionAttributeNames: { '#pk': RECIPE_KEY },
             ExclusiveStartKey: startKey
         }))
 
         for (const item of response.Items ?? []) {
-            summaries.push({ id: item[RECIPE_KEY], title: item.title, description: item.description })
+            const ingredients = Array.isArray(item.ingredients)
+                ? item.ingredients
+                    .map((ingredient: { name?: unknown }) => typeof ingredient?.name === 'string' ? ingredient.name.trim() : '')
+                    .filter((name: string) => name.length > 0)
+                : []
+            summaries.push({ id: item[RECIPE_KEY], title: item.title, description: item.description, ingredients })
         }
         startKey = response.LastEvaluatedKey
     } while (startKey && summaries.length < MAX_LIST_ITEMS)
