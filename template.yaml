@@ -23,6 +23,17 @@ Parameters:
     Type: String
     Default: '*'
     Description: Comma-separated origins allowed by CORS, e.g. https://recipes.example.com
+  ApiDomainName:
+    Type: String
+    Default: ''
+    Description: Custom domain for the API, e.g. api.reitzrecipes.com (leave empty for none)
+  HostedZoneId:
+    Type: String
+    Default: ''
+    Description: Route 53 hosted zone that ApiDomainName belongs to (used for the certificate check and the DNS record)
+
+Conditions:
+  HasApiDomain: !Not [!Equals [!Ref ApiDomainName, '']]
 
 Globals:
   Function:
@@ -120,7 +131,54 @@ Resources:
         Banner:
         - js=import { createRequire } from 'module'; const require = createRequire(import.meta.url);
 
+  # Custom domain for the API: certificate (validated through Route 53), regional domain, mapping to the Prod stage, DNS record
+  ApiCertificate:
+    Type: AWS::CertificateManager::Certificate
+    Condition: HasApiDomain
+    Properties:
+      DomainName: !Ref ApiDomainName
+      ValidationMethod: DNS
+      DomainValidationOptions:
+        - DomainName: !Ref ApiDomainName
+          HostedZoneId: !Ref HostedZoneId
+
+  ApiDomain:
+    Type: AWS::ApiGateway::DomainName
+    Condition: HasApiDomain
+    Properties:
+      DomainName: !Ref ApiDomainName
+      RegionalCertificateArn: !Ref ApiCertificate
+      EndpointConfiguration:
+        Types:
+          - REGIONAL
+      SecurityPolicy: TLS_1_2
+
+  ApiDomainMapping:
+    Type: AWS::ApiGateway::BasePathMapping
+    Condition: HasApiDomain
+    # The Prod stage is created by SAM from the implicit API; the mapping needs it to exist first
+    DependsOn: ServerlessRestApiProdStage
+    Properties:
+      DomainName: !Ref ApiDomain
+      RestApiId: !Ref ServerlessRestApi
+      Stage: Prod
+
+  ApiDomainRecord:
+    Type: AWS::Route53::RecordSet
+    Condition: HasApiDomain
+    Properties:
+      HostedZoneId: !Ref HostedZoneId
+      Name: !Ref ApiDomainName
+      Type: A
+      AliasTarget:
+        DNSName: !GetAtt ApiDomain.RegionalDomainName
+        HostedZoneId: !GetAtt ApiDomain.RegionalHostedZoneId
+
 Outputs:
+  ApiCustomUrl:
+    Condition: HasApiDomain
+    Description: API base URL on the custom domain (use as REACT_APP_HOST in the frontend)
+    Value: !Sub https://${ApiDomainName}
   ApiUrl:
     Description: Base URL of the API (use as REACT_APP_HOST in the frontend)
     Value: !Sub https://${ServerlessRestApi}.execute-api.${AWS::Region}.amazonaws.com/Prod
