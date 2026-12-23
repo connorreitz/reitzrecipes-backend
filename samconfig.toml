@@ -22,8 +22,8 @@ s3_prefix = "test4"
 region = "us-east-2"
 image_repositories = []
 disable_rollback = false
-# Frontend origins allowed by CORS (Amplify prod + local dev servers)
-parameter_overrides = "AllowedOrigins=\"https://master.d2j7jpp9kfp06m.amplifyapp.com,http://localhost:3000,http://localhost:3001\""
+# Frontend origins allowed by CORS (custom domain, Amplify default domain, local dev servers)
+parameter_overrides = "AllowedOrigins=\"https://reitzrecipes.com,https://www.reitzrecipes.com,https://master.d2j7jpp9kfp06m.amplifyapp.com,http://localhost:3000,http://localhost:3001\""
 
 [default.package.parameters]
 resolve_s3 = true
