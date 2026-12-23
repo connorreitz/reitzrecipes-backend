@@ -2,7 +2,8 @@ import { APIGatewayProxyEvent, APIGatewayProxyResult } from "aws-lambda";
 import createHttpError from "http-errors";
 import middy from "@middy/core";
 import { z } from "zod";
-import { requirePoster } from "./login/verify";
+import { authenticate } from "../auth/token";
+import { requireRecipeEditAccess } from "../auth/recipeAccess";
 import { RECIPE_ID_SCHEMA } from "../model/recipe";
 import { putJpeg } from "../services/s3";
 import { json, parseJsonBody } from "../utils/http";
@@ -19,9 +20,11 @@ const UPLOAD_IMAGE_SCHEMA = z.object({
 })
 
 async function uploadImageFunction(event: APIGatewayProxyEvent): Promise<APIGatewayProxyResult> {
-    requirePoster(event.headers)
+    const user = authenticate(event.headers)
 
     const { recipeId, position, imageData } = parseJsonBody(event.body, UPLOAD_IMAGE_SCHEMA)
+    // Images belong to a recipe, so the same rule applies: admins or the recipe's owner
+    await requireRecipeEditAccess(recipeId, user)
     const buffer = Buffer.from(imageData.replace(/^data:[^;,]*;base64,/, ''), 'base64')
 
     if (buffer.length === 0) {

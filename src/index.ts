@@ -15,7 +15,7 @@ export const handler = middy<APIGatewayProxyEvent, APIGatewayProxyResult>()
         origins: allowedOrigins(),
         disableBeforePreflightResponse: false,
         headers: 'Authorization,Content-Type',
-        methods: 'GET,POST,OPTIONS',
+        methods: 'GET,POST,PUT,DELETE,OPTIONS',
         maxAge: 600
     }))
     .use(jsonErrorHandler())
