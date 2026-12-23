@@ -1,15 +1,19 @@
 import { APIGatewayProxyEventHeaders } from 'aws-lambda'
 import createHttpError from 'http-errors'
 import jwt from 'jsonwebtoken'
+import { Role, toRole } from '../../model/login'
 import { getSecretKey } from '../../utils/config'
 
 export interface VerifiedUser {
     username: string
     canPost: boolean
+    role: Role
+    nickname: string
 }
 
 /**
  * Verifies the "Authorization: Bearer <token>" header. Throws 401 if it is missing or invalid.
+ * Tokens issued before roles existed carry no role and are treated as regular users.
  */
 export function authenticate(headers: APIGatewayProxyEventHeaders): VerifiedUser {
     const header = headers['Authorization'] ?? headers['authorization']
@@ -36,7 +40,9 @@ export function authenticate(headers: APIGatewayProxyEventHeaders): VerifiedUser
 
     return {
         username: payload.userId,
-        canPost: payload.canPost === true
+        canPost: payload.canPost === true,
+        role: toRole(payload.role),
+        nickname: typeof payload.nickname === 'string' && payload.nickname ? payload.nickname : payload.userId
     }
 }
 
@@ -49,4 +55,12 @@ export function requirePoster(headers: APIGatewayProxyEventHeaders): VerifiedUse
         throw createHttpError(403, 'User is not allowed to post recipes')
     }
     return user
+}
+
+/**
+ * Admins can edit every recipe; everyone else only recipes they own.
+ * Recipes without an owner can only be edited by admins.
+ */
+export function canEditRecipe(user: VerifiedUser, owner: unknown): boolean {
+    return user.role === 'admin' || (typeof owner === 'string' && owner === user.username)
 }
