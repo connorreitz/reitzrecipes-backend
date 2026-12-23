@@ -1,8 +1,7 @@
 import { APIGatewayProxyEvent, APIGatewayProxyResult } from "aws-lambda";
 import middy from "@middy/core";
-import { requirePoster } from "./login/verify";
-import { parseRecipeId } from "./recipeAccess";
-import { RECIPE_BODY_SCHEMA } from "../model/recipe";
+import { requirePoster } from "../auth/token";
+import { RECIPE_BODY_SCHEMA, parseRecipeId } from "../model/recipe";
 import { createRecipe } from "../services/dynamo";
 import { json, parseJsonBody } from "../utils/http";
 

@@ -1,8 +1,8 @@
 import { APIGatewayProxyEvent, APIGatewayProxyResult } from "aws-lambda";
 import middy from "@middy/core";
-import { authenticate } from "./login/verify";
-import { loadEditableRecipe, parseRecipeId } from "./recipeAccess";
-import { RECIPE_BODY_SCHEMA } from "../model/recipe";
+import { authenticate } from "../auth/token";
+import { requireRecipeEditAccess } from "../auth/recipeAccess";
+import { RECIPE_BODY_SCHEMA, parseRecipeId } from "../model/recipe";
 import { updateRecipe } from "../services/dynamo";
 import { json, parseJsonBody } from "../utils/http";
 
@@ -12,7 +12,7 @@ async function putRecipe(event: APIGatewayProxyEvent): Promise<APIGatewayProxyRe
 
     const id = parseRecipeId(event)
     const recipe = parseJsonBody(event.body, RECIPE_BODY_SCHEMA)
-    const { owner } = await loadEditableRecipe(id, user)
+    const { owner } = await requireRecipeEditAccess(id, user)
     await updateRecipe(id, recipe, owner)
 
     return json(200, { id })

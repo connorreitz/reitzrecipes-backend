@@ -1,8 +1,8 @@
 import { APIGatewayProxyEventHeaders } from 'aws-lambda'
 import createHttpError from 'http-errors'
 import jwt from 'jsonwebtoken'
-import { Role, toRole } from '../../model/login'
-import { getSecretKey } from '../../utils/config'
+import { Role, toRole } from '../model/login'
+import { getSecretKey } from '../utils/config'
 
 export interface VerifiedUser {
     username: string
@@ -43,6 +43,21 @@ export function authenticate(headers: APIGatewayProxyEventHeaders): VerifiedUser
         canPost: payload.canPost === true,
         role: toRole(payload.role),
         nickname: typeof payload.nickname === 'string' && payload.nickname ? payload.nickname : payload.userId
+    }
+}
+
+/**
+ * For public routes that show more to logged-in users: the user if the request carries a
+ * valid token, otherwise null. A missing, expired or invalid token never fails the request.
+ */
+export function optionalUser(headers: APIGatewayProxyEventHeaders): VerifiedUser | null {
+    if (!(headers['Authorization'] ?? headers['authorization'])) {
+        return null
+    }
+    try {
+        return authenticate(headers)
+    } catch {
+        return null
     }
 }
 
